@@ -93,83 +93,61 @@ var GamePlayScene = function(game, stage)
   var clickStartTime;
   var timeSpentDragging = 0;
 
-  self.mySlog = new slog("BACTERIA", 1);
+  // OGD 1.0: the hand-rolled `slog` was replaced by the opengamedata-log-js
+  // package (window.OGDLogger, bundled in src/utils/ogdlog.bundle.js).
+  // Constructor args: (appId, appVersion, logVersion). The endpoint is left at
+  // the module's shipped default -- do not call setEndpoint() here.
+  // `level` used to ride inside each event; under 1.0 it is session context, so
+  // it is set via setGameSegment() and the logger attaches it to every event.
+  self.mySlog = new OGDLogger("BACTERIA", "1", "1");
+
+  // Keeps the OGD game_segment in step with the game's own current level.
+  var syncLevelSegment = function () {
+    self.mySlog.setGameSegment({ level: cur_lvl });
+  }
 
   self.log_quit = function (time, numBacteria, numDoses, topRes) {
-    var log_data =
-    {
+    syncLevelSegment();
+    self.mySlog.logEvent(BacteriaEvents.QUIT.id, BacteriaEvents.QUIT.name, {
       level:cur_lvl,
-      event:"CUSTOM",
-      event_custom:1,
-      event_data_complex:{
-        event_custom:"QUIT",
-        totalTime:time,
-        numBacteriaCreated:numBacteria,
-        numAntibioticDoses:numDoses,
-        topResistance:topRes
-      }
-    };
-    
-    log_data.event_data_complex = JSON.stringify(log_data.event_data_complex);
-    self.mySlog.log(log_data);
-    //console.log(log_data);
+      totalTime:time,
+      numBacteriaCreated:numBacteria,
+      numAntibioticDoses:numDoses,
+      topResistance:topRes
+    });
+    // the page may unload right after this, so push the batch now
+    self.mySlog.flush();
   }
 
   self.log_level_begin = function (challenge, time) {
-    var log_data =
-    {
-      level:cur_lvl,
-      event:"BEGIN",
-      event_data_complex:{
-        level:challenge,
-        totalTime:time
-      }
-    };
-    
-    log_data.event_data_complex = JSON.stringify(log_data.event_data_complex);
-    self.mySlog.log(log_data);
-    //console.log(log_data);
+    syncLevelSegment();
+    self.mySlog.logEvent(BacteriaEvents.BEGIN.id, BacteriaEvents.BEGIN.name, {
+      level:challenge,
+      totalTime:time
+    });
   }
 
   var log_bacteria_create = function (numCreated, loc, time) {
-    var log_data =
-    {
+    syncLevelSegment();
+    self.mySlog.logEvent(BacteriaEvents.BACTERIA_CREATE.id, BacteriaEvents.BACTERIA_CREATE.name, {
       level:cur_lvl,
-      event:"CUSTOM",
-      event_custom:2,
-      event_data_complex:{
-        event_custom:"BACTERIA_CREATE",
-        numberCreatedTotal:numCreated,
-        location:loc,
-        timeHeld:time
-      }
-    };
-    
-    log_data.event_data_complex = JSON.stringify(log_data.event_data_complex);
-    self.mySlog.log(log_data);
-    //console.log(log_data);
+      numberCreatedTotal:numCreated,
+      location:loc,
+      timeHeld:time
+    });
   }
 
   var log_dose = function (bacteria, numKilled, time, beforeRes, afterRes, doses) {
-    var log_data =
-    {
+    syncLevelSegment();
+    self.mySlog.logEvent(BacteriaEvents.DOSE.id, BacteriaEvents.DOSE.name, {
       level:cur_lvl,
-      event:"CUSTOM",
-      event_custom:3,
-      event_data_complex:{
-        event_custom:"DOSE",
-        bacteriaOnScreen:bacteria,
-        numBacteriaKilled:numKilled,
-        timeSinceLastDose:time,
-        beforeResistance:beforeRes,
-        afterResistance:afterRes,
-        numDoses:doses
-      }
-    };
-    
-    log_data.event_data_complex = JSON.stringify(log_data.event_data_complex);
-    self.mySlog.log(log_data);
-    //console.log(log_data);
+      bacteriaOnScreen:bacteria,
+      numBacteriaKilled:numKilled,
+      timeSinceLastDose:time,
+      beforeResistance:beforeRes,
+      afterResistance:afterRes,
+      numDoses:doses
+    });
   }
 
   var AveDisplay = function(x,y,w,h,grid)
