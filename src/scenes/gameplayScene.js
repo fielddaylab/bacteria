@@ -101,10 +101,45 @@ var GamePlayScene = function(game, stage)
   // it is set via setGameSegment() and the logger attaches it to every event.
   self.mySlog = new OGDLogger("BACTERIA", "1", "1");
 
-  // Keeps the OGD game_segment in step with the game's own current level.
-  var syncLevelSegment = function () {
+  // Keeps the OGD game_segment and game_state in step with the simulation.
+  //
+  // game_segment carries the level: where the player is in the progression.
+  //
+  // game_state carries the three scalars that describe the simulation in the
+  // instant BEFORE an event, so any event can be read in context:
+  //   nb - bacteria alive on screen
+  //   rs - mean antibiotic resistance of the bad bacteria (what the game teaches)
+  //   dz - doses applied so far this session
+  // Keys are deliberately two characters: game_state is serialised into EVERY
+  // event, so key length is paid tens of times per session. Measured cost of
+  // this object is +9.20% bytes on the wire (test/ogdlog.bytes.js).
+  //
+  // Deliberately NOT in game_state: the grid dimensions. They are a constant
+  // for the build and cost 7.5% of session bytes for a value that is identical
+  // in every row -- see the enrichment plan on the Planka card.
+  //
+  // `before` lets a call site override the snapshot with the values as they
+  // were before its event. This matters for DOSE: by the time log_dose runs,
+  // the dose has already been applied, so grid.ave_badb_biot_resist is the
+  // AFTER resistance and numDosesVar already counts this dose. Passing the
+  // pre-dose values keeps game_state meaning "state before the event" as the
+  // schema requires, instead of silently duplicating event_data.
+  var syncLevelSegment = function (before) {
     self.mySlog.setGameSegment({ level: cur_lvl });
+    // `grid` does not exist until the first level starts, and a level can be
+    // entered with an empty grid, so every field is guarded.
+    var round2 = function (v) { return v ? Number(v.toFixed(2)) : 0; };
+    self.mySlog.setGameState({
+      nb: before && typeof before.nb === "number"
+        ? before.nb
+        : (grid ? grid.n_nodes : 0),
+      rs: before && typeof before.rs === "number"
+        ? round2(before.rs)
+        : round2(grid ? grid.ave_badb_biot_resist : 0),
+      dz: before && typeof before.dz === "number" ? before.dz : numDosesVar
+    });
   }
+
 
   self.log_quit = function (time, numBacteria, numDoses, topRes) {
     syncLevelSegment();
@@ -138,7 +173,11 @@ var GamePlayScene = function(game, stage)
   }
 
   var log_dose = function (bacteria, numKilled, time, beforeRes, afterRes, doses) {
-    syncLevelSegment();
+    // The dose has already been applied by the time this runs, so hand
+    // syncLevelSegment the pre-dose snapshot: the bacteria count and
+    // resistance the player was looking at when they chose to dose, and the
+    // dose count not yet including this one.
+    syncLevelSegment({ nb: bacteria, rs: beforeRes, dz: doses - 1 });
     self.mySlog.logEvent(BacteriaEvents.DOSE.id, BacteriaEvents.DOSE.name, {
       level:cur_lvl,
       bacteriaOnScreen:bacteria,
