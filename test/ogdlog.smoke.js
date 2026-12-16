@@ -57,13 +57,23 @@ check(!!BacteriaEvents, "bundle exposes window.BacteriaEvents");
 const logger = new OGDLogger("BACTERIA", "1", "1");
 check(logger.getSchemaVersion() === "1.0", "emits schema version 1.0");
 
-logger.setGameSegment({ level: 0 });
+// OGD 1.0 enrichment: syncLevelSegment() in gameplayScene.js sets both the
+// segment and a 3-scalar game_state before every event. Mirrored here.
+const syncState = (nb, rs, dz) => {
+    logger.setGameSegment({ level: 0 });
+    logger.setGameState({ nb: nb, rs: rs, dz: dz });
+};
+
+syncState(0, 0, 0);
 logger.logEvent(BacteriaEvents.BEGIN.id, BacteriaEvents.BEGIN.name, { level: 0, totalTime: 0 });
+syncState(84, 0.12, 0);
 logger.logEvent(BacteriaEvents.BACTERIA_CREATE.id, BacteriaEvents.BACTERIA_CREATE.name,
     { level: 0, numberCreatedTotal: 3, location: "4,7", timeHeld: 120 });
+syncState(12, 0.1, 1);  // pre-dose snapshot, as log_dose() passes it
 logger.logEvent(BacteriaEvents.DOSE.id, BacteriaEvents.DOSE.name,
     { level: 0, bacteriaOnScreen: 12, numBacteriaKilled: 5, timeSinceLastDose: 900,
       beforeResistance: 0.1, afterResistance: 0.4, numDoses: 2 });
+syncState(7, 0.4, 2);
 logger.logEvent(BacteriaEvents.QUIT.id, BacteriaEvents.QUIT.name,
     { level: 0, totalTime: 60000, numBacteriaCreated: 20, numAntibioticDoses: 2, topResistance: 0.4 });
 logger.flush();
@@ -84,8 +94,29 @@ check(JSON.stringify(events.map(e => e.event_name)) ===
       JSON.stringify(["BEGIN", "BACTERIA_CREATE", "DOSE", "QUIT"]),
       "event names unchanged from the simplelog era");
 check(events.every(e => typeof e.event_id === "number"), "every event carries a numeric event_id");
+// Pin the actual catalog codes. A mistyped OGDEvents path yields undefined
+// silently, and a plausible-looking wrong code is worse than a crash: it
+// mis-aligns this game against every other game in cross-game analyses.
+check(JSON.stringify(events.map(e => e.event_id)) === JSON.stringify([3100, 7110, 4504, 1103]),
+      "event_ids are the reserved catalog codes 3100/7110/4504/1103");
 check(events.every(e => "event_data" in e), "every event carries event_data (log.php rejects v1.0 events without it)");
 check(events.every(e => "game_segment" in e), "game_segment carries the level");
+
+// --- OGD 1.0 enrichment -------------------------------------------------
+check(events.every(e => "game_state" in e), "every event carries game_state");
+const states = events.map(e => JSON.parse(e.game_state));
+check(states.every(s => Object.keys(s).join(",") === "nb,rs,dz"),
+      "game_state has the same three keys on every event (nb,rs,dz), as the schema requires");
+check(states.every(s => typeof s.nb === "number" && typeof s.rs === "number" && typeof s.dz === "number"),
+      "game_state values are all plain scalars - no arrays, no nesting");
+// The DOSE event must describe the state BEFORE the dose, not after it.
+const dose = events.find(e => e.event_name === "DOSE");
+const doseState = JSON.parse(dose.game_state);
+const doseData = JSON.parse(dose.event_data);
+check(doseState.rs === doseData.beforeResistance,
+      "DOSE game_state.rs is the pre-dose resistance, not the post-dose value");
+check(doseState.dz === doseData.numDoses - 1,
+      "DOSE game_state.dz excludes the dose being logged");
 check(events.every(e => "session_sequence_index" in e), "session_sequence_index present");
 
 // The endpoint must be whatever the module ships with -- the port sets no override.
